@@ -1,0 +1,6 @@
+server/target/
+client/build/
+*.key
+*.pub
+coopnet_endpoint.txt
+.DS_Store

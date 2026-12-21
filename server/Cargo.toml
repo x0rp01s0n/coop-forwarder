@@ -1,0 +1,21 @@
+[package]
+name = "coop-forwarder"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight, zero-dependency, multi-game hybrid UDP forwarder and lobby service"
+
+[lib]
+name = "coop_forwarder"
+path = "src/lib.rs"
+
+[[bin]]
+name = "coop-forwarder"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

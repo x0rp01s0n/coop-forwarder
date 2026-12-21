@@ -1,0 +1,32 @@
+[Unit]
+Description=coop-forwarder Hybrid UDP Hole-Punching & Relay Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=coopnet
+Group=coopnet
+# Optional DHT announce: add --dht-key /etc/coop-forwarder/dht.key --dht-advertise <YOUR_PUBLIC_IP>:27800
+ExecStart=/usr/local/bin/coop-forwarder --bind [::]:27800 --max-rooms 1024 --idle-timeout 45
+Restart=on-failure
+RestartSec=3
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=20
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+MemoryMax=128M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

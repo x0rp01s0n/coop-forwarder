@@ -1,0 +1,10 @@
+[Unit]
+Description=Sync coop-forwarder public endpoint to GitHub endpoints repo
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/coop-update-endpoint.sh
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=10
