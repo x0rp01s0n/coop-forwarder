@@ -96,4 +96,4 @@ See `docs/deployment.md` for `systemd`, Docker, firewall (`UDP 27800`), `journal
 
 ## License
 
-MIT
+GPL-3.0
