@@ -165,6 +165,46 @@ static void test_lobby_and_isolation(uint16_t port) {
     }
     assert(other_done);
 
+    /* Host updates ONLY description live; room_name and max_players must stay intact. */
+    coopnet_room_update_t upd;
+    memset(&upd, 0, sizeof(upd));
+    upd.mask = COOPNET_UPDATE_DESCRIPTION;
+    upd.description = "In-Game - Psychotronics";
+    uint32_t upd_req = coopnet_update_room(host, &upd);
+    assert(upd_req != 0);
+    bool got_updated = false;
+    for (int i = 0; i < 150 && !got_updated; ++i) {
+        coopnet_tick(host);
+        while (coopnet_poll_event(host, &ev)) {
+            if (ev.type == COOPNET_EVENT_ROOM_UPDATED && ev.req_id == upd_req) {
+                got_updated = true;
+            }
+        }
+        sleep_ms(10);
+    }
+    assert(got_updated);
+
+    assert(coopnet_list_rooms(browser_prey, 0) != 0);
+    saw_entry = false;
+    saw_done = false;
+    for (int i = 0; i < 150 && !saw_done; ++i) {
+        coopnet_tick(browser_prey);
+        while (coopnet_poll_event(browser_prey, &ev)) {
+            if (ev.type == COOPNET_EVENT_ROOM_LIST_ENTRY) {
+                assert(strcmp(ev.room_info.room_code, code) == 0);
+                assert(strcmp(ev.room_info.room_name, "Prey Coop #1") == 0);
+                assert(ev.room_info.max_players == 4);
+                assert(strcmp(ev.room_info.description, "In-Game - Psychotronics") == 0);
+                saw_entry = true;
+            } else if (ev.type == COOPNET_EVENT_ROOM_LIST_DONE) {
+                assert(ev.total_rooms == 1);
+                saw_done = true;
+            }
+        }
+        sleep_ms(10);
+    }
+    assert(saw_entry && saw_done);
+
     coopnet_destroy(browser_other);
     coopnet_destroy(browser_prey);
     coopnet_destroy(host);

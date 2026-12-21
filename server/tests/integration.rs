@@ -771,3 +771,173 @@ fn global_relay_monthly_cap_enforced() {
         Message::KeepaliveAck { peer_id: client_id }
     );
 }
+
+#[test]
+fn update_room_partial_fields_and_host_only_auth() {
+    let srv = TestServer::start(ServerConfig::default());
+    let host = new_udp("127.0.0.1:0");
+    let client = new_udp("127.0.0.1:0");
+    let browser = new_udp("127.0.0.1:0");
+
+    send_msg(
+        &host,
+        srv.addr,
+        &Message::CreateRoom {
+            req_id: 1,
+            game_id: "prey-coop".into(),
+            max_players: 4,
+            flags: FLAG_IS_PUBLIC,
+            room_name: "My Server".into(),
+            description: "Main Menu".into(),
+            local_addr: WireAddr::None,
+        },
+    );
+    let (code, host_token) = match recv_msg(&host) {
+        Message::RoomCreated {
+            room_code,
+            session_token,
+            ..
+        } => (room_code, session_token),
+        other => panic!("unexpected: {other:?}"),
+    };
+
+    send_msg(
+        &client,
+        srv.addr,
+        &Message::JoinRoom {
+            req_id: 2,
+            game_id: "prey-coop".into(),
+            room_code: code,
+            local_addr: WireAddr::None,
+        },
+    );
+    let (client_id, client_token) = match recv_msg(&client) {
+        Message::RoomJoined {
+            peer_id,
+            session_token,
+            ..
+        } => (peer_id, session_token),
+        other => panic!("unexpected: {other:?}"),
+    };
+    let _ = recv_msg(&host);
+    send_msg(
+        &host,
+        srv.addr,
+        &Message::PeerJoinedAck {
+            session_token: host_token,
+            peer_id: client_id,
+        },
+    );
+
+    // 1. Non-host cannot update room.
+    send_msg(
+        &client,
+        srv.addr,
+        &Message::UpdateRoom {
+            req_id: 10,
+            session_token: client_token,
+            max_players: None,
+            flags: None,
+            room_name: None,
+            description: Some("Hacked".into()),
+        },
+    );
+    assert_eq!(
+        recv_msg(&client),
+        Message::Error {
+            req_id: 10,
+            code: ErrorCode::Unauthorized
+        }
+    );
+
+    // 2. Host updates only description -> room_name, max_players, is_public unchanged.
+    send_msg(
+        &host,
+        srv.addr,
+        &Message::UpdateRoom {
+            req_id: 11,
+            session_token: host_token,
+            max_players: None,
+            flags: None,
+            room_name: None,
+            description: Some("In-Game - Psychotronics".into()),
+        },
+    );
+    assert_eq!(recv_msg(&host), Message::RoomUpdated { req_id: 11 });
+
+    // 3. Invalid ASCII fails without mutating description.
+    send_msg(
+        &host,
+        srv.addr,
+        &Message::UpdateRoom {
+            req_id: 12,
+            session_token: host_token,
+            max_players: None,
+            flags: None,
+            room_name: None,
+            description: Some("Bad!Status".into()),
+        },
+    );
+    assert_eq!(
+        recv_msg(&host),
+        Message::Error {
+            req_id: 12,
+            code: ErrorCode::InvalidChars
+        }
+    );
+
+    send_msg(
+        &browser,
+        srv.addr,
+        &Message::ListRooms {
+            req_id: 13,
+            game_id: "prey-coop".into(),
+            page: 0,
+        },
+    );
+    match recv_msg(&browser) {
+        Message::RoomList {
+            total_rooms: 1,
+            entries,
+            ..
+        } => {
+            assert_eq!(entries[0].room_name, "My Server");
+            assert_eq!(entries[0].max_players, 4);
+            assert_eq!(entries[0].description, "In-Game - Psychotronics");
+        }
+        other => panic!("unexpected: {other:?}"),
+    }
+
+    // 4. Host updates max_players, room_name, and sets private (flags=0).
+    send_msg(
+        &host,
+        srv.addr,
+        &Message::UpdateRoom {
+            req_id: 14,
+            session_token: host_token,
+            max_players: Some(8),
+            flags: Some(0),
+            room_name: Some("Renamed Lobby".into()),
+            description: None,
+        },
+    );
+    assert_eq!(recv_msg(&host), Message::RoomUpdated { req_id: 14 });
+
+    send_msg(
+        &browser,
+        srv.addr,
+        &Message::ListRooms {
+            req_id: 15,
+            game_id: "prey-coop".into(),
+            page: 0,
+        },
+    );
+    match recv_msg(&browser) {
+        Message::RoomList {
+            total_rooms: 0,
+            entries,
+            ..
+        } => assert!(entries.is_empty()),
+        other => panic!("unexpected: {other:?}"),
+    }
+}

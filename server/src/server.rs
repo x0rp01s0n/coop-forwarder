@@ -398,6 +398,38 @@ impl ForwarderServer {
                     .retain(|e| !(e.host_token == session_token && e.peer_id == peer_id));
             }
 
+            Message::UpdateRoom {
+                req_id,
+                session_token,
+                max_players,
+                flags,
+                room_name,
+                description,
+            } => {
+                if let Some((cached, _)) = self.recent_replies.get(&(src, req_id)) {
+                    let mapped = self.map_dest(src);
+                    let _ = self.socket.send_to(cached, mapped);
+                    return;
+                }
+                match self.rooms.update_room(
+                    &session_token,
+                    src,
+                    max_players,
+                    flags,
+                    room_name,
+                    description,
+                    now,
+                ) {
+                    Ok(()) => {
+                        let reply = encode(&Message::RoomUpdated { req_id });
+                        let mapped = self.map_dest(src);
+                        let _ = self.socket.send_to(&reply, mapped);
+                        self.cache_reply(src, req_id, reply, now);
+                    }
+                    Err(code) => self.send_error(src, req_id, code),
+                }
+            }
+
             // Server never accepts server->client message types from clients.
             _ => {}
         }
@@ -449,6 +481,7 @@ fn peek_req_id(buf: &[u8]) -> Result<u32, ()> {
             crate::protocol::MSG_CREATE_ROOM
                 | crate::protocol::MSG_JOIN_ROOM
                 | crate::protocol::MSG_LIST_ROOMS
+                | crate::protocol::MSG_UPDATE_ROOM
         ) {
             return Ok(u32::from_le_bytes([buf[6], buf[7], buf[8], buf[9]]));
         }

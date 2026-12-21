@@ -16,6 +16,13 @@ pub const MAX_ROOMS_PER_PAGE: usize = 6;
 
 pub const FLAG_IS_PUBLIC: u8 = 0x01;
 
+pub const UPDATE_MAX_PLAYERS: u8 = 0x01;
+pub const UPDATE_FLAGS: u8 = 0x02;
+pub const UPDATE_ROOM_NAME: u8 = 0x04;
+pub const UPDATE_DESCRIPTION: u8 = 0x08;
+pub const UPDATE_ALL_MASK: u8 =
+    UPDATE_MAX_PLAYERS | UPDATE_FLAGS | UPDATE_ROOM_NAME | UPDATE_DESCRIPTION;
+
 pub const MSG_CREATE_ROOM: u8 = 0x01;
 pub const MSG_ROOM_CREATED: u8 = 0x02;
 pub const MSG_JOIN_ROOM: u8 = 0x03;
@@ -28,6 +35,8 @@ pub const MSG_LEAVE_ROOM: u8 = 0x09;
 pub const MSG_KEEPALIVE: u8 = 0x0A;
 pub const MSG_KEEPALIVE_ACK: u8 = 0x0B;
 pub const MSG_PEER_JOINED_ACK: u8 = 0x0C;
+pub const MSG_UPDATE_ROOM: u8 = 0x0D;
+pub const MSG_ROOM_UPDATED: u8 = 0x0E;
 pub const MSG_ERROR: u8 = 0x0F;
 
 pub const MSG_PUNCH_PING: u8 = 0x10;
@@ -212,6 +221,17 @@ pub enum Message {
     PeerJoinedAck {
         session_token: [u8; SESSION_TOKEN_LEN],
         peer_id: u16,
+    },
+    UpdateRoom {
+        req_id: u32,
+        session_token: [u8; SESSION_TOKEN_LEN],
+        max_players: Option<u8>,
+        flags: Option<u8>,
+        room_name: Option<String>,
+        description: Option<String>,
+    },
+    RoomUpdated {
+        req_id: u32,
     },
     Error {
         req_id: u32,
@@ -492,6 +512,61 @@ pub fn decode(buf: &[u8]) -> Result<Message, DecodeError> {
                 peer_id,
             })
         }
+        MSG_UPDATE_ROOM => {
+            let req_id = r.read_u32()?;
+            let session_token = r.read_array::<SESSION_TOKEN_LEN>()?;
+            let mask = r.read_u8()?;
+            if mask == 0 || (mask & !UPDATE_ALL_MASK) != 0 {
+                return Err(DecodeError::Malformed);
+            }
+            let max_players = if (mask & UPDATE_MAX_PLAYERS) != 0 {
+                let mp = r.read_u8()?;
+                if !(2..=32).contains(&mp) {
+                    return Err(DecodeError::Malformed);
+                }
+                Some(mp)
+            } else {
+                None
+            };
+            let flags = if (mask & UPDATE_FLAGS) != 0 {
+                Some(r.read_u8()?)
+            } else {
+                None
+            };
+            let room_name = if (mask & UPDATE_ROOM_NAME) != 0 {
+                let name = r.read_ascii_string(req_id)?;
+                if !is_valid_room_text(&name, 1, MAX_ROOM_NAME_LEN) {
+                    return Err(DecodeError::InvalidChars { req_id });
+                }
+                Some(name)
+            } else {
+                None
+            };
+            let description = if (mask & UPDATE_DESCRIPTION) != 0 {
+                let desc = r.read_ascii_string(req_id)?;
+                if !is_valid_room_text(&desc, 0, MAX_DESCRIPTION_LEN) {
+                    return Err(DecodeError::InvalidChars { req_id });
+                }
+                Some(desc)
+            } else {
+                None
+            };
+            if !r.remaining().is_empty() {
+                return Err(DecodeError::Malformed);
+            }
+            Ok(Message::UpdateRoom {
+                req_id,
+                session_token,
+                max_players,
+                flags,
+                room_name,
+                description,
+            })
+        }
+        MSG_ROOM_UPDATED => {
+            let req_id = r.read_u32()?;
+            Ok(Message::RoomUpdated { req_id })
+        }
         MSG_RELAY_DATA => {
             let (session_token, peer_id, payload) = parse_relay_borrowed(buf)?;
             Ok(Message::RelayData {
@@ -757,6 +832,48 @@ pub fn encode(msg: &Message) -> Vec<u8> {
             write_header(&mut out, MSG_PEER_JOINED_ACK);
             out.extend_from_slice(session_token);
             out.extend_from_slice(&peer_id.to_le_bytes());
+        }
+        Message::UpdateRoom {
+            req_id,
+            session_token,
+            max_players,
+            flags,
+            room_name,
+            description,
+        } => {
+            write_header(&mut out, MSG_UPDATE_ROOM);
+            out.extend_from_slice(&req_id.to_le_bytes());
+            out.extend_from_slice(session_token);
+            let mut mask = 0u8;
+            if max_players.is_some() {
+                mask |= UPDATE_MAX_PLAYERS;
+            }
+            if flags.is_some() {
+                mask |= UPDATE_FLAGS;
+            }
+            if room_name.is_some() {
+                mask |= UPDATE_ROOM_NAME;
+            }
+            if description.is_some() {
+                mask |= UPDATE_DESCRIPTION;
+            }
+            out.push(mask);
+            if let Some(mp) = max_players {
+                out.push(*mp);
+            }
+            if let Some(fl) = flags {
+                out.push(*fl);
+            }
+            if let Some(name) = room_name {
+                write_string(&mut out, name);
+            }
+            if let Some(desc) = description {
+                write_string(&mut out, desc);
+            }
+        }
+        Message::RoomUpdated { req_id } => {
+            write_header(&mut out, MSG_ROOM_UPDATED);
+            out.extend_from_slice(&req_id.to_le_bytes());
         }
         Message::Error { req_id, code } => {
             write_header(&mut out, MSG_ERROR);

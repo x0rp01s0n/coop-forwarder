@@ -301,6 +301,48 @@ impl RoomManager {
         Some(peer.peer_id)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_room(
+        &mut self,
+        session_token: &[u8; SESSION_TOKEN_LEN],
+        src_addr: SocketAddr,
+        max_players: Option<u8>,
+        flags: Option<u8>,
+        room_name: Option<String>,
+        description: Option<String>,
+        now: Instant,
+    ) -> Result<(), ErrorCode> {
+        let sref = self
+            .sessions
+            .get(session_token)
+            .ok_or(ErrorCode::Unauthorized)?
+            .clone();
+        if sref.peer_id != HOST_PEER_ID {
+            return Err(ErrorCode::Unauthorized);
+        }
+        let room = self
+            .rooms
+            .get_mut(&sref.room_code)
+            .ok_or(ErrorCode::RoomNotFound)?;
+        if let Some(host) = room.peers.get_mut(&HOST_PEER_ID) {
+            host.last_seen = now;
+            host.public_addr = src_addr;
+        }
+        if let Some(mp) = max_players {
+            room.max_players = mp;
+        }
+        if let Some(fl) = flags {
+            room.is_public = (fl & FLAG_IS_PUBLIC) != 0;
+        }
+        if let Some(name) = room_name {
+            room.room_name = name;
+        }
+        if let Some(desc) = description {
+            room.description = desc;
+        }
+        Ok(())
+    }
+
     pub fn leave_room(
         &mut self,
         session_token: &[u8; SESSION_TOKEN_LEN],

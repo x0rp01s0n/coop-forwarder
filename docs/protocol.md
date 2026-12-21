@@ -64,6 +64,8 @@ Strings violating length or character rules are rejected with `ERROR(InvalidChar
 | `0x0A` | `KEEPALIVE` | C → S | `session_token:[u8;16]` |
 | `0x0B` | `KEEPALIVE_ACK` | S → C | `peer_id:u16` |
 | `0x0C` | `PEER_JOINED_ACK` | C → S | `session_token:[u8;16], peer_id:u16` |
+| `0x0D` | `UPDATE_ROOM` | C → S | `req_id:u32, session_token:[u8;16], update_mask:u8, [max_players:u8], [flags:u8], [room_name:str], [description:str]` (host only; fields present iff bit set: `0x01`=max_players, `0x02`=flags, `0x04`=room_name, `0x08`=description) |
+| `0x0E` | `ROOM_UPDATED` | S → C | `req_id:u32` |
 | `0x0F` | `ERROR` | S → C | `req_id:u32, error_code:u8` |
 
 #### `ROOM_LIST` Entry
@@ -105,8 +107,8 @@ Strings violating length or character rules are rejected with `ERROR(InvalidChar
 ## Reliable Control Delivery (Mini-TCP over UDP)
 
 To avoid opening a second TCP socket (keeping single-port NAT discovery intact) while still surviving packet loss during lobby setup:
-- **Client request retries:** `CREATE_ROOM`, `JOIN_ROOM`, and `LIST_ROOMS` are retried every `350 ms` (up to `5` total attempts) until a matching response or `ERROR(req_id)` arrives, otherwise the client emits `COOPNET_ERR_TIMEOUT`.
-- **Server idempotency:** The server caches encoded `ROOM_CREATED` and `ROOM_JOINED` responses by `(src_addr, req_id)` for `10 s`. Retried requests receive the original reply immediately without creating duplicate rooms or peers.
+- **Client request retries:** `CREATE_ROOM`, `JOIN_ROOM`, `LIST_ROOMS`, and `UPDATE_ROOM` are retried every `350 ms` (up to `5` total attempts) until a matching response or `ERROR(req_id)` arrives, otherwise the client emits `COOPNET_ERR_TIMEOUT`.
+- **Server idempotency:** The server caches encoded `ROOM_CREATED`, `ROOM_JOINED`, and `ROOM_UPDATED` responses by `(src_addr, req_id)` for `10 s`. Retried requests receive the original reply immediately without creating duplicate rooms or peers.
 - **Host notification ACK:** The server retransmits `PEER_JOINED` to the host every `350 ms` (up to `5` total attempts) until the host responds with `PEER_JOINED_ACK(session_token, peer_id)`. Duplicate `PEER_JOINED` packets are acknowledged and deduplicated client-side.
 
 ## Hybrid Connection State Machine (per remote peer)
